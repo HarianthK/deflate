@@ -325,6 +325,12 @@ try:
     open("t-tiny.txt", "wb").write(b"hello\n")
     run = subprocess.run([sys.executable, deflate.__file__, "t-tiny.txt", "-o", "t-out.gz"], capture_output=True, text=True)
     assert "% larger" in run.stdout and "-" not in run.stdout.split("(")[1], run.stdout
+    # Two files where one is taken is refused, not half done; nothing is written for either.
+    os.remove("t-tiny.txt.gz") if os.path.exists("t-tiny.txt.gz") else None
+    for flags in (["t-in.txt", "t-tiny.txt"], ["-d", "t-in.txt.gz", "t-out.gz"]):
+        before = sorted(os.listdir("."))
+        run = subprocess.run([sys.executable, deflate.__file__, *flags], capture_output=True, text=True)
+        assert run.returncode == 1 and "one file at a time" in run.stderr and sorted(os.listdir(".")) == before, (flags, run)
 finally:
     for name in ("t-in.txt", "t-in.txt.gz", "t-in.txt.zz", "t-dict.bin", "t-dict.bin.zz", "t-out.gz", "t-back.txt", "t-tiny.txt"):
         if os.path.exists(name):

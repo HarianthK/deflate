@@ -608,6 +608,9 @@ if __name__ == "__main__":
             open(out, "wb").write(data)
         except OSError as e:
             sys.exit(f"deflate: {out}: {e}")
+    # Packing and -d read args[0] only, so a second file would be skipped without a word.
+    if len(args) > 1:
+        sys.exit(f"deflate: {'-d' if '-d' in argv else 'packing'} takes one file at a time, not {len(args)}; -t and -l take many")
     # -c, as gzip's: the bytes go to standard output and nothing else is printed, so it pipes.
     to_stdout = "-c" in argv
     if "-d" in argv:

@@ -529,3 +529,14 @@ now says "433.3% larger".
 been committed by mistake. It is gone, and the test's cleanup list now names it
 along with the new `t-tiny.txt`. `test_deflate.py` checks both unwritable
 outputs and the "larger" wording, and fails on the old code.
+
+## More than one file
+
+`-t` and `-l` walk every file they are given, so it is natural to try
+`deflate.py a.txt b.txt` or `-d a.gz b.gz` too. Both read `args[0]` only:
+the first file was done, the rest skipped, and the exit code was 0, so a
+script would never know. Now either refuses with "takes one file at a time,
+not 2" before reading or writing anything. Looping, as gzip does, would also
+work, but `-o` and `-c` have no clear meaning for many files, so one at a
+time stays the rule. The test checks the exit code, the message, and that
+the folder is unchanged; the old code packs the first file and exits 0.
