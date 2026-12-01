@@ -540,3 +540,7 @@ not 2" before reading or writing anything. Looping, as gzip does, would also
 work, but `-o` and `-c` have no clear meaning for many files, so one at a
 time stays the rule. The test checks the exit code, the message, and that
 the folder is unchanged; the old code packs the first file and exits 0.
+
+## pkzip with a missing input
+
+`gather` took any path that was not a file to be a folder and walked it, and `os.walk` yields nothing for a path that does not exist. So `pkzip.py out.zip reprot.txt` wrote an empty 22-byte archive and exited 0. A path that is neither a file nor a folder is now an error, and nothing is written. Naming no inputs at all is refused the same way, and `-d` at the end of the line, with no folder after it, says so instead of raising IndexError.

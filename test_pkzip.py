@@ -5,6 +5,7 @@ import os
 import random
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import zipfile
@@ -156,6 +157,15 @@ try:
 
     assert pkzip.from_dos(*pkzip.dos_time(0)).startswith("1980-01-01")  # nothing before 1980
     assert pkzip.from_dos(*pkzip.dos_time(1700000000)) == time.strftime("%Y-%m-%d %H:%M", time.localtime(1700000000))
+    # A missing input used to make an empty archive and exit 0; so did naming no inputs at all.
+    cli = lambda *a: subprocess.run([sys.executable, "-B", pkzip.__file__, *a], capture_output=True, text=True)
+    out = os.path.join(tmp, "typo.zip")
+    for args, said in [((out, os.path.join(tmp, "no-such.txt")), "no such file or folder"), ((out,), "nothing to put in"), (("-x", out, "-d"), "-d needs a folder")]:
+        run = cli(*args)
+        assert run.returncode == 1 and said in run.stderr and "Traceback" not in run.stderr, run
+    assert not os.path.exists(out)
+    print("a missing input, no inputs, and -d with no folder refused in one line, with no archive written")
+
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 print("ok")

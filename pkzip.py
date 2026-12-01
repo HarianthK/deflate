@@ -56,6 +56,8 @@ def gather(paths):
         if os.path.isfile(path):
             entries.append((name(path), open(path, "rb").read(), os.path.getmtime(path)))
             continue
+        # os.walk yields nothing for a missing path, so a typo made an empty archive and exit 0.
+        if not os.path.isdir(path): raise ValueError(f"{path}: no such file or folder")
         for here, dirs, files in os.walk(path):
             dirs.sort()
             entries.append((name(here) + "/", None, os.path.getmtime(here)))
@@ -146,6 +148,7 @@ if __name__ == "__main__":
     if not args:
         sys.exit("usage: python pkzip.py OUT.zip FILE|DIR... [-1..-9], or -l | -t | -x ARCHIVE.zip [-d DIR]")
     if "-d" in argv:
+        if argv.index("-d") + 1 == len(argv): sys.exit("pkzip: -d needs a folder after it")
         args.remove(argv[argv.index("-d") + 1])
     try:
         if "-l" in argv or "-t" in argv or "-x" in argv:
@@ -166,6 +169,7 @@ if __name__ == "__main__":
                 root = argv[argv.index("-d") + 1] if "-d" in argv else "."
                 print(f"{args[0]}: {len(extract(archive, root))} files to {root}")
         else:
+            if len(args) < 2: sys.exit(f"pkzip: nothing to put in {args[0]}; name the files or folders after it")
             level = next((int(a[1]) for a in argv if len(a) == 2 and a[0] == "-" and a[1] in "123456789"), 6)
             entries = gather(args[1:])
             packed = build(entries, level)
