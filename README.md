@@ -80,6 +80,7 @@ gap turned out to be a level mismatch, not block splitting.
     python deflate.py -l FILE.gz ...      # sizes and ratio, as gzip -l, without inflating (-N: stored name)
     python deflate.py FILE -c > FILE.gz   # -c writes to standard output, with -d too
     python deflate.py -d -N FILE.gz       # -N names the output after the name stored inside
+    cat FILE | python deflate.py - > FILE.gz   # - is standard input, and then the output is standard output
     python test_deflate.py
     python pkzip.py OUT.zip FILE|DIR... [-1..-9]
     python pkzip.py -l | -t | -x ARCHIVE.zip [-d DIR]

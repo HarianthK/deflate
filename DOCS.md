@@ -544,3 +544,15 @@ the folder is unchanged; the old code packs the first file and exits 0.
 ## pkzip with a missing input
 
 `gather` took any path that was not a file to be a folder and walked it, and `os.walk` yields nothing for a path that does not exist. So `pkzip.py out.zip reprot.txt` wrote an empty 22-byte archive and exited 0. A path that is neither a file nor a folder is now an error, and nothing is written. Naming no inputs at all is refused the same way, and `-d` at the end of the line, with no folder after it, says so instead of raising IndexError.
+
+## Standard input
+
+A lone `-` in place of a file name is standard input, as it is for gzip, so
+`cat log | python deflate.py - > log.gz` works, and so do `-d -`, `-t -` and
+`-z -`. With no `-o`, the output goes to standard output, since there is no
+file name to put `.gz` after. For the same reason a gzip file made this way
+stores no name: gzip leaves FNAME unset too, and `-N` then has nothing to use.
+
+The only parsing change is that `-` is no longer dropped as if it were a flag.
+Everything after that goes through one `read(name)`, which is why `-t` and
+`-l` took it for free.
