@@ -558,14 +558,18 @@ if __name__ == "__main__":
 
     output = value("-o")
     dict_name = value("--dict")
-    args = [a for a in argv if not a.startswith("-")]
+    # A lone "-" is standard input, as gzip has it, and then the output goes to standard output.
+    args = [a for a in argv if a == "-" or not a.startswith("-")]
     if not args:
-        sys.exit("usage: python deflate.py FILE [-o OUT] [-1..-9] [--stored|--fixed|--dynamic] [-z [--dict FILE]], -d FILE.gz [-o OUT], -t FILE.gz ..., or -l FILE.gz ...")
+        sys.exit("usage: python deflate.py FILE [-o OUT] [-1..-9] [--stored|--fixed|--dynamic] [-z [--dict FILE]], -d FILE.gz [-o OUT], -t FILE.gz ..., or -l FILE.gz ...; - as FILE is standard input")
     try:
         # --dict FILE: a preset dictionary, which only zlib streams (-z, as pigz -z) can carry.
         dictionary = open(dict_name, "rb").read() if dict_name else None
     except OSError as e:
         sys.exit(f"deflate: {e}")
+
+    def read(name):
+        return sys.stdin.buffer.read() if name == "-" else open(name, "rb").read()
 
     def unpack(raw):
         # Gzip by its magic number, anything else as zlib.
@@ -576,7 +580,7 @@ if __name__ == "__main__":
         bad = 0
         for name in args:
             try:
-                print(f"{name}: OK, {len(unpack(open(name, 'rb').read()))} bytes")
+                print(f"{name}: OK, {len(unpack(read(name)))} bytes")
             except (OSError, ValueError) as e:
                 print(f"{name}: {e}", file=sys.stderr)
                 bad += 1
@@ -588,7 +592,7 @@ if __name__ == "__main__":
         bad = 0
         for name in args:
             try:
-                raw = open(name, "rb").read()
+                raw = read(name)
                 body = len(raw) - gzip_header(raw, 0) - 8
                 if body < 0:
                     raise ValueError("the stream ends early")
@@ -612,10 +616,10 @@ if __name__ == "__main__":
     if len(args) > 1:
         sys.exit(f"deflate: {'-d' if '-d' in argv else 'packing'} takes one file at a time, not {len(args)}; -t and -l take many")
     # -c, as gzip's: the bytes go to standard output and nothing else is printed, so it pipes.
-    to_stdout = "-c" in argv
+    to_stdout = "-c" in argv or args[0] == "-" and output is None
     if "-d" in argv:
         try:
-            raw = open(args[0], "rb").read()
+            raw = read(args[0])
             data = unpack(raw)
         except (OSError, ValueError) as e:
             sys.exit(f"deflate: {args[0]}: {e}")
@@ -635,14 +639,14 @@ if __name__ == "__main__":
         sys.exit("deflate: --dict needs -z, since a gzip file has nowhere to name its dictionary")
     out = output or source + (".zz" if "-z" in argv else ".gz")
     try:
-        data = open(source, "rb").read()
+        data = read(source)
     except OSError as e:
         sys.exit(f"deflate: {source}: {e}")
     level = next((int(a[1]) for a in argv if len(a) == 2 and a[0] == "-" and a[1] in "123456789"), 6)
     if "-z" in argv:
         packed = zlib_bytes(data, mode=mode, level=level, dictionary=dictionary or b"")
     else:
-        packed = gzip_bytes(data, name=source.replace("\\", "/").split("/")[-1], mode=mode, level=level)
+        packed = gzip_bytes(data, name=None if source == "-" else source.replace("\\", "/").split("/")[-1], mode=mode, level=level)
     if to_stdout:
         sys.exit(sys.stdout.buffer.write(packed) and 0)
     write(out, packed)

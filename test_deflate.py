@@ -298,6 +298,23 @@ finally:
             os.remove(name)
 print("-c writes to standard output, both ways")
 
+# "-" reads standard input, as gzip's, writes to standard output and stores no name.
+cmd = [sys.executable, deflate.__file__]
+packed = subprocess.run(cmd + ["-"], input=good_data, capture_output=True)
+assert packed.returncode == 0 and gzip.decompress(packed.stdout) == good_data, packed.stderr
+assert packed.stdout[3] & 8 == 0, "a name was stored for standard input"
+back = subprocess.run(cmd + ["-d", "-"], input=packed.stdout, capture_output=True)
+assert back.returncode == 0 and back.stdout == good_data, back.stderr
+check = subprocess.run(cmd + ["-t", "-"], input=packed.stdout, capture_output=True, text=False)
+assert check.returncode == 0 and b"-: OK" in check.stdout, check
+try:
+    run = subprocess.run(cmd + ["-z", "-", "-o", "t-stdin.zz"], input=good_data, capture_output=True)
+    assert run.returncode == 0 and zlib.decompress(open("t-stdin.zz", "rb").read()) == good_data, run.stderr
+finally:
+    if os.path.exists("t-stdin.zz"):
+        os.remove("t-stdin.zz")
+print("- reads standard input and writes standard output")
+
 # -o's value is the output wherever it sits, never taken for the input; a bare -o is an error.
 open("t-in.txt", "wb").write(good_data)
 try:
