@@ -42,7 +42,7 @@ patterns than the rare ones.
   folder.
 - PNG, in `png.py`: reading any PNG (all five colour types, every bit
   depth, Adam7 interlacing), rewriting it smaller, checking it as `pngcheck`
-  does, and decoding it to Netpbm. All 161 images of the PngSuite read as
+  does, and converting it to Netpbm and back. All 161 images of the PngSuite read as
   Pillow reads them and all 14 broken ones are refused with a reason; the
   rewrites are 13% smaller than the suite's own files and Pillow reads each
   as the same pixels. An RGB or RGBA image with 256 colours or fewer is
@@ -89,6 +89,7 @@ gap turned out to be a level mismatch, not block splitting.
     python png.py IN.png --strip [-o OUT.png]    # also drop text and time chunks: author, comments, dates
     python png.py -i FILE.png ...                # check every CRC and decode, one line a file
     python png.py -d IN.png [-o OUT.pam]         # to PGM, PPM or PAM, with tRNS as alpha
+    python png.py IN.ppm [-o OUT.png]            # binary PGM, PPM or PAM to PNG, IN.png by default
     python test_png.py                           # needs Pillow, as the second opinion
 
 ## Notes

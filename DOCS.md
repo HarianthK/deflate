@@ -556,3 +556,23 @@ stores no name: gzip leaves FNAME unset too, and `-N` then has nothing to use.
 The only parsing change is that `-` is no longer dropped as if it were a flag.
 Everything after that goes through one `read(name)`, which is why `-t` and
 `-l` took it for free.
+
+## Netpbm to PNG
+
+`png.py -d` turned a PNG into PGM, PPM or PAM, but nothing went the other way, so a
+picture from a program that writes Netpbm, as small renderers often do, could
+not become a PNG here. `from_netpbm` reads binary PGM (P5), PPM (P6) and PAM
+(P7), and the command line takes any file starting with P as one. The PGM and
+PPM header is three numbers split by whitespace and `#` comments, then exactly
+one whitespace byte before the samples.
+
+A maxval of 2^d - 1 for a depth PNG allows keeps its samples as they are: 255
+is 8 bits, 65535 is 16, and 1, 3 and 15 are 1, 2 and 4 bits of grey. Any
+other maxval is scaled to 8 bits, or 16 above 255, rounded as pnmtopng does.
+That also covers grey under 8 bits with alpha, which PNG has no form for;
+scaling 15 to 255 is exact, the same as PNG's own bit replication.
+
+Every PngSuite image goes to Netpbm and back with the same samples, PGM and
+PPM written by PIL, with a comment added, become PNGs PIL reads as the same
+pixels, and seven broken headers are refused with a reason. Skipping comments
+and scaling without rounding are each caught.

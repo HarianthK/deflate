@@ -1,5 +1,5 @@
-# Run: python png.py IN.png [-o OUT.png] [-1..-9] [--strip] | -i FILE.png ... | -d IN.png [-o OUT.pam]
-# PNG on top of deflate.py: read any PNG, rewrite it smaller, or decode it to Netpbm.
+# Run: python png.py IN.png|IN.ppm [-o OUT.png] [-1..-9] [--strip] | -i FILE.png ... | -d IN.png [-o OUT.pam]
+# PNG on top of deflate.py: read any PNG, rewrite it smaller, or convert it to and from Netpbm.
 import math
 import struct
 import sys
@@ -265,6 +265,57 @@ def netpbm(image):
             f"TUPLTYPE {kind}\nENDHDR\n").encode() + body
 
 
+def from_netpbm(data):
+    # Binary PGM, PPM or PAM as an image to write. A maxval of 2**d - 1 for a PNG depth d keeps
+    # its samples: 255 is 8 bits, 65535 is 16, and 1, 3 or 15 are 1, 2 or 4 bits of grey.
+    magic = data[:2]
+    if magic not in (b"P5", b"P6", b"P7"):
+        raise ValueError("not a binary PGM, PPM or PAM file (P5, P6 or P7)")
+    if magic == b"P7":
+        end = data.find(b"ENDHDR\n")
+        if end < 0:
+            raise ValueError("the PAM header has no ENDHDR line")
+        fields = dict(line.split(None, 1) for line in data[3:end].decode("ascii", "replace").splitlines()
+                      if line.strip() and not line.startswith("#") and len(line.split(None, 1)) == 2)
+        try:
+            width, height, depth, maxval = (int(fields[k]) for k in ("WIDTH", "HEIGHT", "DEPTH", "MAXVAL"))
+        except (KeyError, ValueError):
+            raise ValueError("the PAM header needs WIDTH, HEIGHT, DEPTH and MAXVAL as numbers") from None
+        pos = end + 7
+    else:
+        # Three numbers after the magic, split by whitespace and # comments, then one whitespace byte.
+        numbers, pos = [], 2
+        while len(numbers) < 3:
+            while pos < len(data) and (data[pos:pos + 1].isspace() or data[pos] == 35):
+                pos = data.find(b"\n", pos) + 1 or len(data) if data[pos] == 35 else pos + 1
+            start = pos
+            while pos < len(data) and data[pos:pos + 1].isdigit():
+                pos += 1
+            if pos == start:
+                raise ValueError("the header needs a width, a height and a maxval")
+            numbers.append(int(data[start:pos]))
+        width, height, maxval = numbers
+        depth, pos = 1 if magic == b"P5" else 3, pos + 1
+    color = {1: 0, 2: 4, 3: 2, 4: 6}.get(depth)
+    if color is None or not 0 < maxval < 65536 or not 0 < width < 2**31 or not 0 < height < 2**31:
+        raise ValueError(f"a {width}x{height} image of {depth} channels to {maxval} has no PNG form")
+    # Any other maxval is scaled to 8 or 16 bits, rounded, as pnmtopng does.
+    bits = next((d for d in DEPTHS[color] if maxval == (1 << d) - 1), 8 if maxval < 256 else 16)
+    size = 2 if maxval > 255 else 1
+    body = data[pos:pos + width * height * depth * size]
+    if len(body) < width * height * depth * size:
+        raise ValueError(f"the samples stop after {len(body)} of {width * height * depth * size} bytes")
+    samples = struct.unpack(f">{len(body) // 2}H", body) if size == 2 else body
+    if max(samples) > maxval:
+        raise ValueError(f"a sample is above the maxval of {maxval}")
+    top = (1 << bits) - 1
+    if top != maxval:
+        samples = [(v * top + maxval // 2) // maxval for v in samples]
+    stride = width * depth
+    rows = [list(samples[y * stride:(y + 1) * stride]) for y in range(height)]
+    return Png(width, height, color, bits, False, rows, [], [])
+
+
 def describe(data):
     image = read(data)
     names = [kind.decode("latin-1") for _, kind, _ in chunks(data)]
@@ -277,7 +328,7 @@ if __name__ == "__main__":
     argv = sys.argv[1:]
     args = [a for i, a in enumerate(argv) if not a.startswith("-") and (i == 0 or argv[i - 1] != "-o")]
     if not args:
-        sys.exit("usage: python png.py IN.png [-o OUT.png] [-1..-9] [--strip] | -i FILE.png ... | -d IN.png [-o OUT]")
+        sys.exit("usage: python png.py IN.png|IN.ppm [-o OUT.png] [-1..-9] [--strip] | -i FILE.png ... | -d IN.png [-o OUT]")
     if "-i" in argv:
         # As pngcheck: every chunk's CRC and the whole image decoded, one line a file.
         bad = 0
@@ -291,7 +342,7 @@ if __name__ == "__main__":
     source = args[0]
     try:
         data = open(source, "rb").read()
-        image = read(data)
+        image = from_netpbm(data) if data[:1] == b"P" and "-d" not in argv else read(data)
     except (OSError, ValueError) as e:
         sys.exit(f"png: {source}: {e}")
     if "-d" in argv:
@@ -301,6 +352,10 @@ if __name__ == "__main__":
     level = next((int(a[1]) for a in argv if len(a) == 2 and a[0] == "-" and a[1] in "123456789"), 6)
     packed = write(strip(image) if "--strip" in argv else image, level)
     out = argv[argv.index("-o") + 1] if "-o" in argv else source
+    if data[:1] == b"P":
+        out = out if "-o" in argv else source.rsplit(".", 1)[0] + ".png"
+        open(out, "wb").write(packed)
+        sys.exit(print(f"{source}: {image.width}x{image.height} to {out}, {len(packed)} bytes"))
     if len(packed) >= len(data) and out == source:
         sys.exit(print(f"{source}: {len(data)} bytes, already as small as this makes it; left alone"))
     open(out, "wb").write(packed)

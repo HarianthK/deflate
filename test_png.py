@@ -190,6 +190,36 @@ for name in ("basn0g16", "basn2c08", "tbrn2c08", "basn3p04", "tp1n3p08", "basn4a
             "RGB" if pam.startswith(b"P6") else Image.open(f).mode).getdata()), name
 print("decoded to PGM, PPM and PAM, matching PIL")
 
+# And back: every PngSuite image through Netpbm and from_netpbm gives the same samples, and PGM and PPM
+# that PIL wrote, comments and all, become PNGs PIL reads as the same pixels.
+for f in GOOD:
+    pam = png.netpbm(read[f])
+    again = png.from_netpbm(pam)
+    depth, maxval, rows = png.pixels(read[f])
+    if again.depth == read[f].depth or maxval == 255:
+        assert png.netpbm(png.read(png.write(again))) == pam, f
+    else:
+        # Grey under 8 bits with transparency has no PNG form as is; scaled to 8, as PNG's bit replication does.
+        assert again.depth == 8 and again.rows == [[v * 255 // maxval for v in row] for row in rows], f
+assert png.from_netpbm(b"P5\n3 1\n100\n\x00\x32\x64").rows == [[0, 128, 255]]
+assert png.from_netpbm(b"P5\n1 1\n1000\n\x01\xf4").rows == [[32768]] and png.from_netpbm(b"P5\n1 1\n1000\n\x01\xf4").depth == 16
+for mode, name in (("L", "basn0g08"), ("RGB", "basn2c08"), ("I;16", "basn0g16")):
+    buf = io.BytesIO()
+    Image.open([g for g in GOOD if name in g][0]).convert(mode).save(buf, "PPM")
+    pnm = buf.getvalue()
+    for data in (pnm, pnm.replace(b"\n", b" # a comment\n", 1)):
+        ours = Image.open(io.BytesIO(png.write(png.from_netpbm(data))))
+        assert list(ours.getdata()) == list(Image.open(io.BytesIO(pnm)).getdata()), (mode, data[:40])
+for bad, words in ((b"P3\n1 1\n255\n0 0 0\n", "binary"), (b"P6\n2 1\n255\n\0\0\0", "stop after 3 of 6"),
+                   (b"P6\n1 1\n0\n\0\0\0", "no PNG form"), (b"P7\nWIDTH 1\nHEIGHT 1\nDEPTH 5\nMAXVAL 255\nENDHDR\n\0\0\0\0\0", "no PNG form"), (b"P5\n1 1\n1\n\x02", "above the maxval"),
+                   (b"P5\n1\n", "width, a height"), (b"P7\nWIDTH 1\nENDHDR\n", "needs WIDTH"), (b"P7\nWIDTH 1\n", "ENDHDR")):
+    try:
+        png.from_netpbm(bad)
+        raise AssertionError(f"{bad!r} was accepted")
+    except ValueError as e:
+        assert words in str(e), (bad, e)
+print(f"all {len(GOOD)} PngSuite images back from Netpbm with the same samples, low-bit grey with alpha scaled to 8 bits; PIL's PGM and PPM become PNGs; bad headers refused")
+
 # --strip: no text or time chunk survives, every other chunk keeps its place, and PIL sees the same pixels.
 def names(data):
     out, pos = [], 8
@@ -235,7 +265,12 @@ try:
     assert b"zTXt" in names(open(tmp, "rb").read())
     subprocess.run([sys.executable, png.__file__, texts, "-o", tmp, "--strip"], check=True, capture_output=True)
     assert names(open(tmp, "rb").read()) == [b"IHDR", b"gAMA", b"IDAT", b"IEND"], names(open(tmp, "rb").read())
+    # A PPM given on the command line becomes a PNG beside it.
+    open("t-png.ppm", "wb").write(b"P6\n2 1\n255\n\xff\0\0\0\0\xff")
+    run = subprocess.run([sys.executable, png.__file__, "t-png.ppm"], capture_output=True, text=True)
+    assert run.returncode == 0 and "to t-png.png" in run.stdout and list(Image.open(tmp).getdata()) == [(255, 0, 0), (0, 0, 255)], run
 finally:
-    if os.path.exists(tmp):
-        os.remove(tmp)
+    for name in (tmp, "t-png.ppm"):
+        if os.path.exists(name):
+            os.remove(name)
 print("ok")
