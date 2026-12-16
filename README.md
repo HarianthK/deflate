@@ -46,7 +46,9 @@ patterns than the rare ones.
   Pillow reads them and all 14 broken ones are refused with a reason; the
   rewrites are 13% smaller than the suite's own files and Pillow reads each
   as the same pixels. An RGB or RGBA image with 256 colours or fewer is
-  also tried as a palette, which halves a flat-coloured chart. The ray tracer's 640x360 render, written with no
+  also tried as a palette, which halves a flat-coloured chart, and every image
+  in a smaller colour type when its pixels allow: an alpha channel that is all
+  opaque dropped, grey saved as RGB stored as grey, and black and white in 1 bit. The ray tracer's 640x360 render, written with no
   filters, goes from 195,604 bytes to 148,470, against 138,286 from Pillow's
   `optimize=True`.
 

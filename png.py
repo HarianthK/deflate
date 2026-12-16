@@ -193,6 +193,27 @@ def to_palette(image):
     return Png(image.width, image.height, 3, depth, False, out, before, image.after)
 
 
+def reduce(image):
+    # The same pixels in a smaller colour type, as optipng tries: an alpha channel that is all opaque dropped,
+    # colour that is all grey kept as grey, 8-bit grey using few levels in fewer bits. None when nothing changes.
+    names = {k for k, _ in image.before + image.after}
+    if image.color == 3 or image.depth < 8 or names & {b"bKGD", b"sBIT", b"tRNS", b"iCCP"}:
+        return None
+    n, top, rows = CHANNELS[image.color], (1 << image.depth) - 1, image.rows
+    alpha = image.color in (4, 6) and any(row[x] != top for row in rows for x in range(n - 1, len(row), n))
+    grey = image.color in (0, 4) or all(row[x] == row[x + 1] == row[x + 2] for row in rows for x in range(0, len(row), n))
+    keep = ([0] if grey else [0, 1, 2]) + ([n - 1] if alpha else [])
+    color, depth = (0 if grey else 2) + (4 if alpha else 0), image.depth
+    out = rows if len(keep) == n else [[row[x + c] for x in range(0, len(row), n) for c in keep] for row in rows]
+    if color == 0 and depth == 8:
+        # 255 // (2**d - 1) is one step of a d-bit grey: 255 for 1 bit, 85 for 2, 17 for 4.
+        depth = next(d for d in (1, 2, 4, 8) if all(s % (255 // ((1 << d) - 1)) == 0 for row in out for s in row))
+        out = [[s // (255 // ((1 << depth) - 1)) for s in row] for row in out] if depth < 8 else out
+    if (color, depth) == (image.color, image.depth):
+        return None
+    return Png(image.width, image.height, color, depth, False, out, image.before, image.after)
+
+
 # Chunks that never change a pixel: text (author, comment, software, and so on) and the last edit time.
 METADATA = {b"tEXt", b"zTXt", b"iTXt", b"tIME"}
 
@@ -203,13 +224,13 @@ def strip(image):
 
 
 def write(image, level=6):
-    # The smaller of the image as it is and as a palette, when it has few enough colours to be one.
+    # The smallest of the image as it is, in a smaller colour type, and as a palette when it can be one.
     best = encode(image, level)
-    small = to_palette(image)
-    if small:
-        other = encode(small, level)
-        if len(other) < len(best):
-            best = other
+    for small in (reduce(image), to_palette(image)):
+        if small:
+            other = encode(small, level)
+            if len(other) < len(best):
+                best = other
     return best
 
 

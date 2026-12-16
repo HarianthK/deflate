@@ -576,3 +576,11 @@ Every PngSuite image goes to Netpbm and back with the same samples, PGM and
 PPM written by PIL, with a comment added, become PNGs PIL reads as the same
 pixels, and seven broken headers are refused with a reason. Skipping comments
 and scaling without rounding are each caught.
+
+## Smaller colour types
+
+The rewrite tried a palette and nothing else, so a screenshot of a terminal saved as RGBA, every pixel opaque and grey, was written back as four samples a pixel when one would do. `reduce` tries what optipng tries first. An alpha channel that is 255 (or 65535) everywhere is dropped. Colour whose three samples agree in every pixel becomes grey. And 8-bit grey whose samples are all multiples of one step of a smaller depth, 255 for 1 bit, 85 for 2 and 17 for 4, is stored in that depth, which is how PNG scales low-bit grey back up. `write` encodes each of the original, the reduction and the palette and keeps the smallest, as it already did for two.
+
+Some chunks are spelt per colour type. bKGD, sBIT and tRNS would need rewriting for the new type, and an iCCP profile has to be a grey profile for a grey image, so an image carrying any of them is left alone rather than given a wrong one. 16-bit images keep 16 bits; a 16-bit image whose samples are all multiples of 257 could be 8-bit, which is not tried.
+
+None of the PngSuite's 161 images comes out in a smaller type, since the suite stores each type as itself, so the tests make their own: an opaque grey RGBA image becomes grey, one see-through pixel keeps the alpha, a checkerboard becomes 1-bit and four levels 2-bit, a single sample of 1 keeps 8 bits, a tint one blue level off grey stays colour, 16-bit grey and alpha stay 16-bit, and each of the four chunks stops it. Always keeping alpha, judging grey by red and green alone, the wrong step for a smaller depth and forgetting iCCP are each caught. The gradient that shows the filters at work is grey stored as RGB, so that test now measures the RGB encoding directly, or it would be comparing a grey file against an RGB one.

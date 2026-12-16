@@ -39,6 +39,11 @@ def pil_pixels(data):
     return list(im.getdata()) if im.mode in ("L", "I;16", "1") or im.mode.startswith("I") else list(im.convert("RGBA").getdata())
 
 
+def rgba_of(data):
+    # As 8-bit RGBA whatever the colour type, for an image written in a smaller one than it was made in.
+    return list(Image.open(io.BytesIO(data)).convert("RGBA").getdata())
+
+
 # Reading: each image as PIL decodes it, and each interlaced one the same as its plain twin.
 read = {}
 for f in GOOD:
@@ -107,12 +112,13 @@ print("all 14 broken suite files and 9 other breakages refused, each with its re
 
 # Rewriting: PIL reads every rewrite as the same pixels, with the ancillary chunks kept and no interlacing.
 ours = theirs = 0
-converted = []
+converted, reduced = [], []
 for f in GOOD:
     data = open(f, "rb").read()
     out = png.write(read[f])
     assert len(out) <= len(png.encode(read[f])), f  # a palette only when it is smaller
-    assert pil_pixels(out) == pil_pixels(data), f"{os.path.basename(f)}: the rewrite reads back differently"
+    same = pil_pixels(out) == pil_pixels(data) or (png.read(out).color != read[f].color and rgba_of(out) == rgba_of(data))
+    assert same, f"{os.path.basename(f)}: the rewrite reads back differently"
     again = png.read(out)
     assert not again.interlaced, f
     kept = [k for k, _ in read[f].before + read[f].after]
@@ -124,20 +130,24 @@ for f in GOOD:
         before = [k for k in before if k not in (b"PLTE", b"tRNS")] + [b"PLTE"] + (
             [b"tRNS"] if any(k == b"tRNS" for _, k, _ in png.chunks(out)) else [])
         assert again.depth == next(d for d in (1, 2, 4, 8) if len(dict(again.before)[b"PLTE"]) // 3 <= 1 << d), f
+    elif (again.color, again.depth) != (read[f].color, read[f].depth):
+        # Fewer channels or bits; PIL already read it as the same pixels above.
+        reduced.append(os.path.basename(f))
+        assert again == png.reduce(read[f])._replace(before=again.before, after=again.after), f
     else:
         assert again.rows == read[f].rows, f
     assert [k for _, k, _ in png.chunks(out)] == [b"IHDR"] + before + [b"IDAT"] + [k for k, _ in read[f].after] + [b"IEND"], f
     assert b"gAMA" in kept or not any(k == b"gAMA" for _, k, _ in png.chunks(data)), f
     ours, theirs = ours + len(out), theirs + len(data)
 print(f"all {len(GOOD)} rewritten and read back by PIL as the same pixels: {ours} bytes against the suite's {theirs}, "
-      f"{len(converted)} of them as palettes")
+      f"{len(converted)} of them as palettes and {len(reduced)} in a smaller colour type")
 
 # The filters earn their place: a smooth gradient shrinks far more with them than with none.
 gradient = png.Png(64, 64, 2, 8, False, [[(x * 4 + y) & 255 for x in range(64) for _ in range(3)] for y in range(64)], [], [])
 unfiltered = png.SIGNATURE + png.chunk(b"IDAT", png.deflate.zlib_bytes(b"".join(b"\0" + bytes(r) for r in gradient.rows)))
-assert len(png.write(gradient)) * 3 < len(unfiltered), (len(png.write(gradient)), len(unfiltered))
-assert pil_pixels(png.write(gradient)) == [tuple(r[x:x + 3]) + (255,) for r in gradient.rows for x in range(0, 192, 3)]
-print(f"a gradient takes {len(png.write(gradient))} bytes filtered, against {len(unfiltered)} without filters")
+assert len(png.encode(gradient)) * 3 < len(unfiltered), (len(png.encode(gradient)), len(unfiltered))
+assert rgba_of(png.write(gradient)) == [tuple(r[x:x + 3]) + (255,) for r in gradient.rows for x in range(0, 192, 3)]
+print(f"a gradient takes {len(png.encode(gradient))} bytes filtered, against {len(unfiltered)} without filters")
 # A falling ramp: Sub leaves -3 a byte on the first row, Up -1 on the rest, small only when read as signed.
 ramp = png.Png(40, 4, 0, 8, False, [[200 - 3 * x - y for x in range(40)] for y in range(4)], [], [])
 body = b"".join(b for _, k, b in png.chunks(png.write(ramp)) if k == b"IDAT")
@@ -161,6 +171,30 @@ assert [k for _, k, _ in png.chunks(suggested)] == [b"IHDR", b"PLTE", b"tRNS", b
 many = png.Png(257, 1, 2, 8, False, [[s for i in range(257) for s in (i % 256, i // 256, 0)]], [], [])
 assert png.read(png.write(many)).color == 2
 assert png.read(png.write(stripes._replace(before=[(b"bKGD", bytes(6))]))).color == 6
+# Smaller colour types, worked by hand. An opaque RGBA photo of grey is plain grey; one see-through pixel
+# keeps the alpha; black and white in 8 bits is 1 bit; 0, 85, 170 and 255 are 2 bits; one stray 1 keeps 8.
+noise = [[(x * 37 + y * 91 + x * y * 13) % 251 for x in range(64)] for y in range(64)]
+rgba = lambda grey, a=lambda x, y: 255: png.Png(64, 64, 6, 8, False, [[s for x, g in enumerate(row) for s in (g, g, g, a(x, y))] for y, row in enumerate(grey)], [], [])
+for image, want in ((rgba(noise), (0, 8)), (rgba(noise, lambda x, y: 0 if x == y == 5 else 255), (4, 8)),
+                    (rgba([[255 * ((x ^ y) & 1) for x in range(64)] for y in range(64)]), (0, 1)),
+                    (rgba([[85 * ((x * y + x) % 4) for x in range(64)] for y in range(64)]), (0, 2)),
+                    (rgba([[255 * ((x ^ y) & 1) or (x == y == 0) for x in range(64)] for y in range(64)]), (0, 8))):
+    small = png.reduce(image)
+    assert (small.color, small.depth) == want, ((small.color, small.depth), want)
+    assert rgba_of(png.encode(small)) == rgba_of(png.write(image)) == [tuple(r[x:x + 4]) for r in image.rows for x in range(0, 256, 4)], want
+# write() takes the reduction when it is smallest: black and white as 1-bit grey, which a palette only matches plus PLTE.
+board = png.read(png.write(rgba([[255 * ((x ^ y) & 1) for x in range(64)] for y in range(64)])))
+assert (board.color, board.depth) == (0, 1), (board.color, board.depth)
+# Colour that is not grey keeps its colour, losing only an opaque alpha; 16 bits stay 16 bits.
+tint = png.Png(64, 64, 6, 8, False, [[s for g in row for s in (g, g, g ^ 1, 255)] for row in noise], [], [])
+assert (png.reduce(tint).color, png.reduce(tint).depth) == (2, 8)
+deep = png.Png(4, 1, 4, 16, False, [[1000, 65535, 2000, 65535, 3000, 65535, 4000, 65535]], [], [])
+assert png.reduce(deep).rows == [[1000, 2000, 3000, 4000]] and (png.reduce(deep).color, png.reduce(deep).depth) == (0, 16)
+# A grey image's iCCP must be a grey profile, and bKGD, sBIT and tRNS are spelt per type, so those stay.
+for name in (b"iCCP", b"bKGD", b"sBIT", b"tRNS"):
+    assert png.reduce(rgba(noise)._replace(before=[(name, b"")])) is None, name
+print("smaller colour types: opaque alpha dropped, grey stored as grey, 8-bit grey in 1 and 2 bits")
+
 # A chart drawn with six flat colours, the kind of image this is for: well under half the truecolour file.
 chart = Image.new("RGB", (320, 200), "white")
 for i, colour in enumerate(["#3465a4", "#cc0000", "#4e9a06", "#edd400", "#75507b", "#555753"]):
