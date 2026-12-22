@@ -354,6 +354,29 @@ finally:
             os.remove(name)
 print("-o names the output before or after the input")
 
+# An existing output is kept unless -f, as gzip does it; gzip itself is the reference.
+open("t-ow.txt", "wb").write(good_data)
+open("t-ow.txt.gz", "wb").write(b"precious")
+try:
+    ref = subprocess.run(["gzip", "-k", "t-ow.txt"], capture_output=True)
+    assert ref.returncode != 0 and open("t-ow.txt.gz", "rb").read() == b"precious", ref
+    run = subprocess.run([sys.executable, deflate.__file__, "t-ow.txt"], capture_output=True, text=True)
+    assert run.returncode == 1 and "-f" in run.stderr and open("t-ow.txt.gz", "rb").read() == b"precious", run
+    run = subprocess.run([sys.executable, deflate.__file__, "t-ow.txt", "-f"], capture_output=True, text=True)
+    assert run.returncode == 0 and gzip.decompress(open("t-ow.txt.gz", "rb").read()) == good_data, run
+    run = subprocess.run([sys.executable, deflate.__file__, "-d", "t-ow.txt.gz"], capture_output=True, text=True)
+    assert run.returncode == 1 and "-f" in run.stderr and open("t-ow.txt", "rb").read() == good_data, run
+    open("t-ow.txt", "wb").write(b"keep")
+    run = subprocess.run([sys.executable, deflate.__file__, "-d", "t-ow.txt.gz"], capture_output=True, text=True)
+    assert run.returncode == 1 and open("t-ow.txt", "rb").read() == b"keep", run
+    run = subprocess.run([sys.executable, deflate.__file__, "-d", "t-ow.txt.gz", "-f"], capture_output=True, text=True)
+    assert run.returncode == 0 and open("t-ow.txt", "rb").read() == good_data, run
+finally:
+    for name in ("t-ow.txt", "t-ow.txt.gz"):
+        if os.path.exists(name):
+            os.remove(name)
+print("an existing output is kept unless -f")
+
 # -l, as gzip's: sizes from the trailer, the stored name when there is one, and an error, not a
 # crash, for a file that is not gzip at all.
 open("t-list.gz", "wb").write(deflate.gzip_bytes(good_data, name="inside.txt"))

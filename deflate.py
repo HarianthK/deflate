@@ -608,6 +608,9 @@ if __name__ == "__main__":
             print(f"{len(raw):>10} {size:>12} {ratio:5.1f}%  {shown}")
         sys.exit(1 if bad else 0)
     def write(out, data):
+        # As gzip: an existing output is kept unless -f says to replace it.
+        if os.path.exists(out) and "-f" not in argv:
+            sys.exit(f"deflate: {out} already exists; use -f to overwrite")
         try:
             open(out, "wb").write(data)
         except OSError as e:
