@@ -3,6 +3,7 @@ import gzip
 import io
 import os
 import random
+import shutil
 import struct
 import subprocess
 import sys
@@ -376,6 +377,37 @@ finally:
         if os.path.exists(name):
             os.remove(name)
 print("an existing output is kept unless -f")
+
+# The file's modification time goes in the header as gzip writes it, and -d -N puts it back, both ways
+# round with the real gzip program when there is one.
+when = 1580702706  # 2020-02-03 04:05:06 UTC
+try:
+    open("t-time.txt", "wb").write(good_data)
+    os.utime("t-time.txt", (when, when))
+    run = subprocess.run([sys.executable, deflate.__file__, "t-time.txt"], capture_output=True, text=True)
+    ours = open("t-time.txt.gz", "rb").read()
+    assert run.returncode == 0 and deflate.stored_mtime(ours) == when and ours[4:8] == struct.pack("<I", when), run
+    assert deflate.stored_mtime(gzip.compress(b"x", mtime=0)) is None and deflate.stored_mtime(b"") is None
+    assert deflate.stored_mtime(gzip.compress(b"x", mtime=when)) == when, "Python's header time was misread"
+    os.remove("t-time.txt")
+    run = subprocess.run([sys.executable, deflate.__file__, "-d", "-N", "t-time.txt.gz"], capture_output=True, text=True)
+    assert run.returncode == 0 and int(os.path.getmtime("t-time.txt")) == when, run
+    if shutil.which("gzip"):
+        # gzip reads our header time, and ours reads the time gzip wrote.
+        os.remove("t-time.txt")
+        run = subprocess.run(["gzip", "-dN", "t-time.txt.gz"], capture_output=True, text=True)
+        assert run.returncode == 0 and int(os.path.getmtime("t-time.txt")) == when, run
+        os.utime("t-time.txt", (when + 86400, when + 86400))
+        subprocess.run(["gzip", "-kf", "t-time.txt"], check=True)
+        assert deflate.stored_mtime(open("t-time.txt.gz", "rb").read()) == when + 86400
+        os.remove("t-time.txt")
+        run = subprocess.run([sys.executable, deflate.__file__, "-d", "-N", "t-time.txt.gz"], capture_output=True, text=True)
+        assert run.returncode == 0 and int(os.path.getmtime("t-time.txt")) == when + 86400, run
+finally:
+    for name in ("t-time.txt", "t-time.txt.gz"):
+        if os.path.exists(name):
+            os.remove(name)
+print("the file's modification time is stored in the header and restored by -d -N")
 
 # -l, as gzip's: sizes from the trailer, the stored name when there is one, and an error, not a
 # crash, for a file that is not gzip at all.

@@ -588,3 +588,9 @@ None of the PngSuite's 161 images comes out in a smaller type, since the suite s
 ## Not overwriting by accident
 
 Packing `notes.txt` twice, or unpacking `notes.txt.gz` over an edited `notes.txt`, replaced the output without a word, where gzip stops with "already exists". `write` now refuses an existing output unless `-f` is given, and the file is left as it was. Standard output is not a file, so `-c` is unaffected. The test has real `gzip -k` refuse the same case first, then checks both directions with and without `-f`. Ignoring `-f` makes the forced run fail, and dropping the existence check makes the refusal checks fail.
+
+## The file's modification time
+
+A `.gz` header has four bytes for the modification time, and gzip fills them from the file. This packer wrote zero, so a file packed here and sent on came back with the time of the day it was unpacked, and `gzip -N` had nothing to restore. Packing a file now stores its time in whole seconds, and `-d -N` sets the unpacked file's time from the header, as `gzip -N` does, when the header has one. Standard input has no time and keeps zero, and so does `gzip_bytes` when called without one, so the library's output is as reproducible as before. Plain `-d` leaves the time alone, as gzip does without `-N`.
+
+The test packs a file with a known time and reads the header field, unpacks with `-d -N`, and then does both against the real `gzip`: `gzip -dN` restores our time, and ours restores the time `gzip -k` wrote a day later. Writing zero, ignoring the time on `-d -N` and reading the field big-endian are each caught.

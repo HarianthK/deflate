@@ -307,10 +307,10 @@ def write_block(w, tokens, data, mode, final):
     w.write_code(lit_codes[256], lit_lengths[256])
 
 
-def gzip_bytes(data, name=None, mode="auto", level=6):
+def gzip_bytes(data, name=None, mode="auto", level=6, mtime=0):
     # The XFL byte tells a reader the file was made for size (2) or for speed (4), as gzip -9 and -1 set it.
     xfl = 2 if level == 9 else 4 if level == 1 else 0
-    header = struct.pack("<BBBBIBB", 0x1F, 0x8B, 8, 8 if name else 0, 0, xfl, 3)
+    header = struct.pack("<BBBBIBB", 0x1F, 0x8B, 8, 8 if name else 0, mtime & 0xFFFFFFFF, xfl, 3)
     if name:
         # RFC 1952 says Latin-1; a name it cannot spell goes as UTF-8, the bytes gzip on Linux writes.
         try: header += name.encode("latin-1") + b"\0"
@@ -494,6 +494,13 @@ def stored_name(data):
     return name if name not in ("", ".", "..") else None
 
 
+def stored_mtime(data):
+    # The modification time in the first member's header, in seconds, or None when it is 0 (not recorded).
+    if len(data) < 10 or data[:3] != b"\x1f\x8b\x08":
+        return None
+    return struct.unpack("<I", data[4:8])[0] or None
+
+
 def gunzip(data):
     # Gzip files joined end to end (cat a.gz b.gz) are one valid file, read as the parts joined.
     out, pos = b"", 0
@@ -635,6 +642,9 @@ if __name__ == "__main__":
         if to_stdout:
             sys.exit(sys.stdout.buffer.write(data) and 0)
         write(out, data)
+        # -N restores the time as well as the name, as gzip's does.
+        if "-N" in argv and stored_mtime(raw):
+            os.utime(out, (stored_mtime(raw),) * 2)
         sys.exit(print(f"{args[0]}: {len(data)} bytes to {out}"))
     mode = "stored" if "--stored" in argv else "fixed" if "--fixed" in argv else "dynamic" if "--dynamic" in argv else "auto"
     source = args[0]
@@ -649,7 +659,9 @@ if __name__ == "__main__":
     if "-z" in argv:
         packed = zlib_bytes(data, mode=mode, level=level, dictionary=dictionary or b"")
     else:
-        packed = gzip_bytes(data, name=None if source == "-" else source.replace("\\", "/").split("/")[-1], mode=mode, level=level)
+        # As gzip, the file's own modification time goes in the header; standard input has none.
+        packed = gzip_bytes(data, name=None if source == "-" else source.replace("\\", "/").split("/")[-1], mode=mode, level=level,
+                            mtime=0 if source == "-" else int(os.path.getmtime(source)))
     if to_stdout:
         sys.exit(sys.stdout.buffer.write(packed) and 0)
     write(out, packed)
