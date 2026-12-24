@@ -299,6 +299,21 @@ finally:
             os.remove(name)
 print("-c writes to standard output, both ways")
 
+# "-o -" is standard output, so no file called "-" appears; gzip reads what it wrote.
+open("t-dash.txt", "wb").write(good_data)
+try:
+    packed = subprocess.run([sys.executable, deflate.__file__, "t-dash.txt", "-o", "-"], capture_output=True)
+    assert packed.returncode == 0 and gzip.decompress(packed.stdout) == good_data, packed.stderr
+    open("t-dash.txt.gz", "wb").write(packed.stdout)
+    back = subprocess.run([sys.executable, deflate.__file__, "-d", "t-dash.txt.gz", "-o", "-"], capture_output=True)
+    assert back.returncode == 0 and back.stdout == good_data, back.stderr
+    assert not os.path.exists("-"), "-o - wrote a file named -"
+finally:
+    for name in ("t-dash.txt", "t-dash.txt.gz", "-"):
+        if os.path.exists(name):
+            os.remove(name)
+print("-o - writes to standard output, both ways")
+
 # "-" reads standard input, as gzip's, writes to standard output and stores no name.
 cmd = [sys.executable, deflate.__file__]
 packed = subprocess.run(cmd + ["-"], input=good_data, capture_output=True)

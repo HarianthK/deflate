@@ -626,7 +626,8 @@ if __name__ == "__main__":
     if len(args) > 1:
         sys.exit(f"deflate: {'-d' if '-d' in argv else 'packing'} takes one file at a time, not {len(args)}; -t and -l take many")
     # -c, as gzip's: the bytes go to standard output and nothing else is printed, so it pipes.
-    to_stdout = "-c" in argv or args[0] == "-" and output is None
+    # "-o -" means standard output too, as in curl and tar, not a file named "-".
+    to_stdout = "-c" in argv or output == "-" or args[0] == "-" and output is None
     if "-d" in argv:
         try:
             raw = read(args[0])

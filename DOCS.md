@@ -594,3 +594,7 @@ Packing `notes.txt` twice, or unpacking `notes.txt.gz` over an edited `notes.txt
 A `.gz` header has four bytes for the modification time, and gzip fills them from the file. This packer wrote zero, so a file packed here and sent on came back with the time of the day it was unpacked, and `gzip -N` had nothing to restore. Packing a file now stores its time in whole seconds, and `-d -N` sets the unpacked file's time from the header, as `gzip -N` does, when the header has one. Standard input has no time and keeps zero, and so does `gzip_bytes` when called without one, so the library's output is as reproducible as before. Plain `-d` leaves the time alone, as gzip does without `-N`.
 
 The test packs a file with a known time and reads the header field, unpacks with `-d -N`, and then does both against the real `gzip`: `gzip -dN` restores our time, and ours restores the time `gzip -k` wrote a day later. Writing zero, ignoring the time on `-d -N` and reading the field big-endian are each caught.
+
+## `-o -` is standard output
+
+`-o OUT` took any name literally, so `-o -` made a file called `-`, which `rm` then reads as an option. curl and tar both read a dash there as standard output, so `deflate.py -d f.gz -o - | wc -c` now does too, the same as `-c`. The test packs and unpacks with `-o -` and checks that gzip reads the result, that the bytes come back exactly, and that no file named `-` exists. It fails if the dash is taken as a name, which writes the file, and if only packing and not `-d` handles it.

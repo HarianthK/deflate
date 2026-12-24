@@ -80,7 +80,7 @@ gap turned out to be a level mismatch, not block splitting.
     python deflate.py FILE -z [--dict DICT]   # a zlib stream, FILE.zz; -d and -t read it back, with --dict if it needs one
     python deflate.py -t FILE.gz ...      # check files, as gzip -t, writing nothing
     python deflate.py -l FILE.gz ...      # sizes and ratio, as gzip -l, without inflating (-N: stored name)
-    python deflate.py FILE -c > FILE.gz   # -c writes to standard output, with -d too
+    python deflate.py FILE -c > FILE.gz   # -c, or -o -, writes to standard output, with -d too
     python deflate.py FILE -f             # an existing output is kept, as gzip does, unless -f
     python deflate.py -d -N FILE.gz       # -N names the output after the name stored inside, and sets its time
     cat FILE | python deflate.py - > FILE.gz   # - is standard input, and then the output is standard output
